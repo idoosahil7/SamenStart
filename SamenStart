@@ -1,0 +1,2382 @@
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.tree.*;
+import java.awt.*;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.*;
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.List;
+
+public class plpl {
+
+    // =========================
+    // Branding
+    // =========================
+    private static final String APP_NAME = "SamenStart";
+
+    // =========================
+    // Styling: kleurenmix
+    // =========================
+    private static final Color BG = new Color(245, 246, 248);
+    private static final Color TOPBAR = new Color(15, 23, 42);
+    private static final Color TOPBAR_BTN_HOVER = new Color(30, 41, 59);
+
+    private static final Color CARD_BG = Color.WHITE;
+    private static final Color BORDER = new Color(226, 232, 240);
+
+    private static final Color ACCENT_BLUE = new Color(59, 130, 246);
+    private static final Color ACCENT_GREEN = new Color(34, 197, 94);
+    private static final Color ACCENT_ORANGE = new Color(249, 115, 22);
+    private static final Color ACCENT_PURPLE = new Color(168, 85, 247);
+    private static final Color ACCENT_RED = new Color(239, 68, 68);
+
+    private static final Color TEXT_LIGHT = Color.WHITE;
+    private static final Color TEXT_DARK = new Color(15, 23, 42);
+    private static final Color TEXT_MUTED = new Color(100, 116, 139);
+
+    private static final Font H1 = new Font("Segoe UI", Font.BOLD, 22);
+    private static final Font H2 = new Font("Segoe UI", Font.BOLD, 16);
+    private static final Font P  = new Font("Segoe UI", Font.PLAIN, 13);
+
+    // =========================
+    // Pages
+    // =========================
+    private static final String PAGE_HOME = "HOME";
+    private static final String PAGE_INFO = "INFO";
+    private static final String PAGE_SEARCH = "SEARCH";
+    private static final String PAGE_CONTACT = "CONTACT";
+    private static final String PAGE_HELP = "HELP";
+    private static final String PAGE_OVERVIEW = "OVERVIEW";
+    private static final String PAGE_ACCOUNT = "ACCOUNT";
+    private static final String PAGE_AUTH = "AUTH";
+
+    // =========================
+    // Selecties
+    // =========================
+    enum Section { TOPICS, LAWS, ORGANIZE }
+    private Section currentSection = Section.TOPICS;
+
+    enum ReadLevel { EASY, NORMAL }
+    private ReadLevel readLevel = ReadLevel.EASY;
+
+    // =========================
+    // Language placeholder
+    // =========================
+    enum Lang { NL, EN, AR, ZH }
+    private Lang currentLang = Lang.NL;
+
+    // =========================
+    // Persistence
+    // =========================
+    private static final String DATA_FILE = "samenstart_users.dat";
+
+    // =========================
+    // Data models
+    // =========================
+    static class HelpRequest implements Serializable {
+        final String timestamp;
+        final String topic;
+        final String message;
+        String status; // In behandeling / Beantwoord / Afgehandeld
+        String note;   // persoonlijke notitie van gebruiker
+
+        HelpRequest(String timestamp, String topic, String message, String status) {
+            this.timestamp = timestamp;
+            this.topic = topic;
+            this.message = message;
+            this.status = status;
+            this.note = "";
+        }
+    }
+
+    static class User implements Serializable {
+        final String username;
+        String password; // demo prototype: plain text
+        final List<HelpRequest> requests = new ArrayList<>();
+        final LinkedHashSet<String> favorites = new LinkedHashSet<>();
+        final List<String> viewedInfo = new ArrayList<>();
+        final List<String> searchHistory = new ArrayList<>();
+
+        User(String username, String password) {
+            this.username = username;
+            this.password = password;
+        }
+    }
+
+    static class Article {
+        final String key;
+        final Section section;
+        final String category;
+        final String subcategory;
+        final String title;
+
+        final String easyHtml;
+        final String normalHtml;
+        final String checklistHtml;
+        final String faqHtml;
+
+        final String sourceName;
+        final String sourceUrl;
+        final String lastUpdated;
+
+        final List<String> relatedKeys;
+
+        Article(String key,
+                Section section,
+                String category,
+                String subcategory,
+                String title,
+                String easyHtml,
+                String normalHtml,
+                String checklistHtml,
+                String faqHtml,
+                String sourceName,
+                String sourceUrl,
+                String lastUpdated,
+                List<String> relatedKeys) {
+            this.key = key;
+            this.section = section;
+            this.category = category;
+            this.subcategory = subcategory;
+            this.title = title;
+            this.easyHtml = easyHtml;
+            this.normalHtml = normalHtml;
+            this.checklistHtml = checklistHtml;
+            this.faqHtml = faqHtml;
+            this.sourceName = sourceName;
+            this.sourceUrl = sourceUrl;
+            this.lastUpdated = lastUpdated;
+            this.relatedKeys = relatedKeys;
+        }
+
+        String getBody(ReadLevel level) {
+            return (level == ReadLevel.EASY) ? easyHtml : normalHtml;
+        }
+    }
+
+    // =========================
+    // App state
+    // =========================
+    private final Map<String, User> users = new HashMap<>();
+    private User currentUser = null;
+
+    private final Map<String, Article> articles = new LinkedHashMap<>();
+    private String selectedArticleKey = null;
+
+    // =========================
+    // Frame / layout
+    // =========================
+    private JFrame frame;
+    private CardLayout cardLayout;
+    private JPanel pages;
+
+    // =========================
+    // Navbar refs
+    // =========================
+    private JLabel logoLabel;
+    private JButton btnHome, btnContact, btnHelp, btnOverview, btnAccount, btnLoginLogout;
+    private JComboBox<String> sectionDropdown;
+    private JComboBox<String> languageDropdown;
+
+    // =========================
+    // HOME refs
+    // =========================
+    private JLabel homeTitle;
+    private JLabel homeSubtitle;
+    private JTextField homeSearchField;
+
+    // =========================
+    // INFO refs
+    // =========================
+    private JLabel infoPageTitleLabel;
+    private JLabel breadcrumbLabel;
+    private JLabel articleTitleLabel;
+    private JLabel metaLabel;
+    private JButton favoriteBtn;
+
+    private JTree infoTree;
+    private DefaultTreeModel treeModel;
+
+    private JEditorPane infoPane;
+    private JEditorPane checklistPane;
+    private JEditorPane faqPane;
+
+    private JPanel relatedPanel;
+    private JRadioButton rbEasy;
+    private JRadioButton rbNormal;
+
+    // =========================
+    // SEARCH refs
+    // =========================
+    private JLabel searchTitleLabel;
+    private JTextField searchField;
+    private JComboBox<String> searchFilterCombo;
+    private JTable searchTable;
+    private DefaultTableModel searchModel;
+    private JButton searchBackBtn;
+
+    // =========================
+    // CONTACT refs
+    // =========================
+    private JTextField contactNameField, contactPhoneField, contactEmailField;
+    private JTextArea contactMsgArea;
+    private JLabel contactStatusLabel;
+
+    // =========================
+    // HELP refs
+    // =========================
+    private JTextField helpNameField;
+    private JComboBox<String> helpTopicCombo;
+    private JTextArea helpMsgArea;
+    private JLabel helpStatusLabel;
+
+    // =========================
+    // OVERVIEW refs (global table for all help requests)
+    // =========================
+    private JLabel overviewTitleLabel;
+    private JTable overviewTable;
+    private DefaultTableModel overviewModel = new DefaultTableModel(
+            new Object[][]{},
+            new String[]{"Tijd", "Naam", "Taal", "Onderwerp", "Bericht"}
+    ) {
+        @Override public boolean isCellEditable(int row, int col) { return false; }
+    };
+
+    // =========================
+    // ACCOUNT refs
+    // =========================
+    private JLabel accountTitleLabel;
+    private JLabel accountUserLabel;
+
+    private JTable accountReqTable;
+    private DefaultTableModel accountReqModel;
+    private JTextArea noteArea;
+
+    private JList<String> favoritesList;
+    private DefaultListModel<String> favoritesModel;
+
+    private JTextArea accountViewedArea;
+    private JTextArea accountSearchArea;
+
+    // =========================
+    // AUTH refs
+    // =========================
+    private JTextField authUsernameField;
+    private JPasswordField authPasswordField;
+    private JLabel authStatusLabel;
+
+    // =========================
+    // Start
+    // =========================
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new plpl().start());
+    }
+
+    private void start() {
+        loadUsers();
+        seedArticles();
+
+        frame = new JFrame(APP_NAME + " • Informatie & Hulp");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.setSize(1200, 900);
+        frame.setLocationRelativeTo(null);
+        frame.setLayout(new BorderLayout());
+
+        cardLayout = new CardLayout();
+        pages = new JPanel(cardLayout);
+
+        pages.add(buildHomePage(), PAGE_HOME);
+        pages.add(buildInfoPage(), PAGE_INFO);
+        pages.add(buildSearchPage(), PAGE_SEARCH);
+        pages.add(buildContactPage(), PAGE_CONTACT);
+        pages.add(buildHelpPage(), PAGE_HELP);
+        pages.add(buildOverviewPage(), PAGE_OVERVIEW);
+        pages.add(buildAccountPage(), PAGE_ACCOUNT);
+        pages.add(buildAuthPage(), PAGE_AUTH);
+
+        frame.add(buildNavbar(), BorderLayout.NORTH);
+        frame.add(pages, BorderLayout.CENTER);
+
+        updateLoginUI();
+        buildTreeFromArticles();
+
+        cardLayout.show(pages, PAGE_HOME);
+        frame.setVisible(true);
+    }
+
+    // =========================================================
+    // NAVBAR
+    // =========================================================
+    private JPanel buildNavbar() {
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setBackground(TOPBAR);
+        bar.setPreferredSize(new Dimension(frame.getWidth(), 64));
+
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 12));
+        left.setOpaque(false);
+
+        logoLabel = new JLabel(APP_NAME);
+        logoLabel.setForeground(TEXT_LIGHT);
+        logoLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        logoLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        logoLabel.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                cardLayout.show(pages, PAGE_HOME);
+            }
+        });
+
+        btnHome = topBarBtn("Home", e -> cardLayout.show(pages, PAGE_HOME));
+        btnContact = topBarBtn("Contact", e -> cardLayout.show(pages, PAGE_CONTACT));
+        btnHelp = topBarBtn("Hulpvraag", e -> cardLayout.show(pages, PAGE_HELP));
+        btnOverview = topBarBtn("Overzicht", e -> cardLayout.show(pages, PAGE_OVERVIEW));
+        btnAccount = topBarBtn("Mijn " + APP_NAME, e -> openAccount());
+
+        left.add(logoLabel);
+        left.add(btnHome);
+        left.add(btnContact);
+        left.add(btnHelp);
+        left.add(btnOverview);
+        left.add(btnAccount);
+
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 12));
+        right.setOpaque(false);
+
+        sectionDropdown = new JComboBox<>(new String[]{"Onderwerpen", "Wetten & Regels", "Zorg organiseren"});
+        styleCombo(sectionDropdown);
+        sectionDropdown.addActionListener(e -> {
+            int i = sectionDropdown.getSelectedIndex();
+            currentSection = (i == 0) ? Section.TOPICS : (i == 1 ? Section.LAWS : Section.ORGANIZE);
+            buildTreeFromArticles();
+            cardLayout.show(pages, PAGE_INFO);
+        });
+
+        languageDropdown = new JComboBox<>(new String[]{"Nederlands", "English", "العربية", "中文"});
+        styleCombo(languageDropdown);
+        languageDropdown.addActionListener(e -> {
+            int idx = languageDropdown.getSelectedIndex();
+            currentLang = (idx == 0) ? Lang.NL : (idx == 1 ? Lang.EN : (idx == 2 ? Lang.AR : Lang.ZH));
+            JOptionPane.showMessageDialog(frame,
+                    "Taalwissel is een prototype-feature.\nLater kun je per artikel vertalingen toevoegen.",
+                    "Info", JOptionPane.INFORMATION_MESSAGE);
+        });
+
+        btnLoginLogout = topBarBtn("Inloggen", e -> {
+            if (currentUser == null) cardLayout.show(pages, PAGE_AUTH);
+            else logout();
+        });
+
+        right.add(sectionDropdown);
+        right.add(languageDropdown);
+        right.add(btnLoginLogout);
+
+        bar.add(left, BorderLayout.WEST);
+        bar.add(right, BorderLayout.EAST);
+        return bar;
+    }
+
+    private JButton topBarBtn(String text, ActionListener onClick) {
+        JButton b = new JButton(text);
+        b.setForeground(TEXT_LIGHT);
+        b.setBackground(TOPBAR);
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(onClick);
+
+        b.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { b.setBackground(TOPBAR_BTN_HOVER); }
+            @Override public void mouseExited(MouseEvent e) { b.setBackground(TOPBAR); }
+        });
+        return b;
+    }
+
+    private void styleCombo(JComboBox<String> c) {
+        c.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        c.setFocusable(false);
+    }
+
+    // =========================================================
+    // HOME
+    // =========================================================
+    private JPanel buildHomePage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+
+        JPanel wrap = new JPanel();
+        wrap.setOpaque(false);
+        wrap.setLayout(new BoxLayout(wrap, BoxLayout.Y_AXIS));
+        wrap.setBorder(new EmptyBorder(20, 22, 20, 22));
+
+        RoundedPanel hero = new RoundedPanel(18);
+        hero.setBackground(CARD_BG);
+        hero.setLayout(new BoxLayout(hero, BoxLayout.Y_AXIS));
+        hero.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                new EmptyBorder(18, 18, 18, 18)
+        ));
+        hero.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        homeTitle = new JLabel("Vind snel hulp en duidelijke informatie in Nederland");
+        homeTitle.setFont(H1);
+        homeTitle.setForeground(TEXT_DARK);
+        homeTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        homeSubtitle = new JLabel("Zoek op onderwerp, wetten & regels, of organiseer zorg. Kies ook leesniveau.");
+        homeSubtitle.setFont(P);
+        homeSubtitle.setForeground(TEXT_MUTED);
+        homeSubtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel searchRow = new JPanel(new BorderLayout(10, 0));
+        searchRow.setOpaque(false);
+        searchRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        searchRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+
+        homeSearchField = new JTextField();
+        homeSearchField.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        homeSearchField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(10, 10, 10, 10)
+        ));
+        homeSearchField.addActionListener(e -> openSearch(homeSearchField.getText().trim()));
+
+        JButton homeSearchBtn = primaryButton("Zoeken");
+        homeSearchBtn.addActionListener(e -> openSearch(homeSearchField.getText().trim()));
+
+        searchRow.add(homeSearchField, BorderLayout.CENTER);
+        searchRow.add(homeSearchBtn, BorderLayout.EAST);
+
+        hero.add(homeTitle);
+        hero.add(Box.createRigidArea(new Dimension(0, 6)));
+        hero.add(homeSubtitle);
+        hero.add(Box.createRigidArea(new Dimension(0, 12)));
+        hero.add(searchRow);
+
+        JLabel tilesLabel = new JLabel("Snelle keuzes");
+        tilesLabel.setFont(H2);
+        tilesLabel.setForeground(TEXT_DARK);
+        tilesLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel tiles = new JPanel(new GridLayout(2, 2, 14, 14));
+        tiles.setOpaque(false);
+        tiles.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton t1 = accentTile("🗣  Taal / Nederlands", () -> openArticle("a.topic.language"), ACCENT_BLUE);
+        JButton t2 = accentTile("🪪  DigiD & online regelen", () -> openArticle("a.topic.digid"), ACCENT_GREEN);
+        JButton t3 = accentTile("⚖️  Wetten & Regels (werk/huur/toeslagen)", () -> {
+            currentSection = Section.LAWS;
+            sectionDropdown.setSelectedIndex(1);
+            buildTreeFromArticles();
+            openArticle("a.law.work.contract");
+        }, ACCENT_ORANGE);
+        JButton t4 = accentTile("🏥  Zorg organiseren (huisarts/gemeente)", () -> {
+            currentSection = Section.ORGANIZE;
+            sectionDropdown.setSelectedIndex(2);
+            buildTreeFromArticles();
+            openArticle("a.org.gp");
+        }, ACCENT_PURPLE);
+
+        tiles.add(t1);
+        tiles.add(t2);
+        tiles.add(t3);
+        tiles.add(t4);
+
+        wrap.add(hero);
+        wrap.add(Box.createRigidArea(new Dimension(0, 18)));
+        wrap.add(tilesLabel);
+        wrap.add(Box.createRigidArea(new Dimension(0, 10)));
+        wrap.add(tiles);
+
+        JScrollPane sp = new JScrollPane(wrap);
+        sp.setBorder(null);
+        sp.getVerticalScrollBar().setUnitIncrement(16);
+
+        page.add(sp, BorderLayout.CENTER);
+        return page;
+    }
+
+    private JButton accentTile(String text, Runnable onClick, Color accent) {
+        JButton b = new JButton(text);
+        b.setHorizontalAlignment(SwingConstants.LEFT);
+        b.setFocusPainted(false);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setBackground(CARD_BG);
+        b.setForeground(TEXT_DARK);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 6, 1, 1, accent),
+                new EmptyBorder(14, 14, 14, 14)
+        ));
+        b.addActionListener(e -> onClick.run());
+        return b;
+    }
+
+    // =========================================================
+    // INFO PAGE (overzichtelijker header + JTree + tabs + related)
+    // =========================================================
+    private JPanel buildInfoPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+        page.setBorder(new EmptyBorder(16, 22, 16, 22));
+
+        infoPageTitleLabel = new JLabel("Selectie / Informatie");
+        infoPageTitleLabel.setFont(H1);
+        infoPageTitleLabel.setForeground(TEXT_DARK);
+
+        // Left: tree
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode("ROOT");
+        treeModel = new DefaultTreeModel(root);
+        infoTree = new JTree(treeModel);
+        infoTree.setRootVisible(false);
+        infoTree.setShowsRootHandles(true);
+        infoTree.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        infoTree.setBorder(new EmptyBorder(10, 10, 10, 10));
+
+        infoTree.addTreeSelectionListener(e -> {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) infoTree.getLastSelectedPathComponent();
+            if (node == null) return;
+            Object obj = node.getUserObject();
+            if (obj instanceof String) {
+                String key = (String) obj;
+                if (articles.containsKey(key)) openArticle(key);
+            }
+        });
+
+        JScrollPane treeScroll = new JScrollPane(infoTree);
+        treeScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+        treeScroll.setPreferredSize(new Dimension(340, 600));
+
+        // Right: card
+        JPanel right = new JPanel();
+        right.setLayout(new BoxLayout(right, BoxLayout.Y_AXIS));
+        right.setBackground(CARD_BG);
+        right.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                new EmptyBorder(14, 14, 14, 14)
+        ));
+
+        // Header compact (breadcrumb + title row + meta row)
+        breadcrumbLabel = new JLabel("Home > ...");
+        breadcrumbLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        breadcrumbLabel.setForeground(TEXT_MUTED);
+        breadcrumbLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel titleRow = new JPanel(new BorderLayout(10, 0));
+        titleRow.setOpaque(false);
+        titleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        articleTitleLabel = new JLabel("Kies links een onderwerp");
+        articleTitleLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        articleTitleLabel.setForeground(TEXT_DARK);
+
+        favoriteBtn = secondaryButton("☆ Opslaan");
+        favoriteBtn.addActionListener(e -> toggleFavorite());
+
+        titleRow.add(articleTitleLabel, BorderLayout.CENTER);
+        titleRow.add(favoriteBtn, BorderLayout.EAST);
+
+        JPanel metaRow = new JPanel(new BorderLayout(10, 0));
+        metaRow.setOpaque(false);
+        metaRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        metaLabel = new JLabel("Bron: -  •  Laatste update: -");
+        metaLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        metaLabel.setForeground(TEXT_MUTED);
+
+        JPanel levelRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        levelRow.setOpaque(false);
+
+        rbEasy = new JRadioButton("Eenvoudig");
+        rbNormal = new JRadioButton("Normaal");
+        styleRadio(rbEasy);
+        styleRadio(rbNormal);
+
+        ButtonGroup bg = new ButtonGroup();
+        bg.add(rbEasy); bg.add(rbNormal);
+        rbEasy.setSelected(true);
+
+        rbEasy.addActionListener(e -> { readLevel = ReadLevel.EASY; renderSelectedArticle(); });
+        rbNormal.addActionListener(e -> { readLevel = ReadLevel.NORMAL; renderSelectedArticle(); });
+
+        levelRow.add(new JLabel("Leesniveau:"));
+        levelRow.add(rbEasy);
+        levelRow.add(rbNormal);
+
+        metaRow.add(metaLabel, BorderLayout.CENTER);
+        metaRow.add(levelRow, BorderLayout.EAST);
+
+        // Tabs
+        infoPane = htmlPane();
+        checklistPane = htmlPane();
+        faqPane = htmlPane();
+
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        tabs.addTab("Info", new JScrollPane(infoPane));
+        tabs.addTab("Checklist", new JScrollPane(checklistPane));
+        tabs.addTab("FAQ", new JScrollPane(faqPane));
+        tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        // Related (chips)
+        JLabel relTitle = new JLabel("Gerelateerd");
+        relTitle.setFont(H2);
+        relTitle.setForeground(TEXT_DARK);
+        relTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        relatedPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        relatedPanel.setOpaque(false);
+        relatedPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        right.add(breadcrumbLabel);
+        right.add(Box.createRigidArea(new Dimension(0, 8)));
+        right.add(titleRow);
+        right.add(Box.createRigidArea(new Dimension(0, 6)));
+        right.add(metaRow);
+        right.add(Box.createRigidArea(new Dimension(0, 10)));
+        right.add(tabs);
+        right.add(Box.createRigidArea(new Dimension(0, 12)));
+        right.add(relTitle);
+        right.add(Box.createRigidArea(new Dimension(0, 8)));
+        right.add(relatedPanel);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, treeScroll, right);
+        split.setResizeWeight(0.30);
+        split.setBorder(null);
+
+        page.add(infoPageTitleLabel, BorderLayout.NORTH);
+        page.add(split, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void styleRadio(JRadioButton rb) {
+        rb.setOpaque(false);
+        rb.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        rb.setFocusable(false);
+    }
+
+    private JEditorPane htmlPane() {
+        JEditorPane p = new JEditorPane();
+        p.setContentType("text/html");
+        p.setEditable(false);
+        p.setBorder(new EmptyBorder(10, 10, 10, 10));
+        p.setBackground(CARD_BG);
+        return p;
+    }
+
+    private void buildTreeFromArticles() {
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode("ROOT");
+
+        // category -> subcategory -> articles
+        Map<String, Map<String, List<Article>>> grouped = new LinkedHashMap<>();
+        for (Article a : articles.values()) {
+            if (a.section != currentSection) continue;
+            grouped.putIfAbsent(a.category, new LinkedHashMap<>());
+            grouped.get(a.category).putIfAbsent(a.subcategory, new ArrayList<>());
+            grouped.get(a.category).get(a.subcategory).add(a);
+        }
+
+        for (String cat : grouped.keySet()) {
+            DefaultMutableTreeNode catNode = new DefaultMutableTreeNode(cat);
+            root.add(catNode);
+
+            Map<String, List<Article>> subs = grouped.get(cat);
+            for (String sub : subs.keySet()) {
+                DefaultMutableTreeNode subNode = new DefaultMutableTreeNode(sub);
+                catNode.add(subNode);
+
+                for (Article a : subs.get(sub)) {
+                    DefaultMutableTreeNode artNode = new DefaultMutableTreeNode(a.key);
+                    subNode.add(artNode);
+                }
+            }
+        }
+
+        treeModel.setRoot(root);
+        treeModel.reload();
+
+        infoTree.setCellRenderer(new DefaultTreeCellRenderer() {
+            @Override
+            public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded,
+                                                         boolean leaf, int row, boolean hasFocus) {
+                JLabel l = (JLabel) super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
+                DefaultMutableTreeNode node = (DefaultMutableTreeNode) value;
+                Object obj = node.getUserObject();
+                if (obj instanceof String) {
+                    String s = (String) obj;
+                    if (articles.containsKey(s)) {
+                        l.setText(articles.get(s).title);
+                        l.setIcon(null);
+                    }
+                }
+                l.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+                return l;
+            }
+        });
+
+        for (int i = 0; i < infoTree.getRowCount(); i++) infoTree.expandRow(i);
+
+        // open first article in section
+        Article first = null;
+        for (Article a : articles.values()) {
+            if (a.section == currentSection) { first = a; break; }
+        }
+        if (first != null) openArticle(first.key);
+    }
+
+    private void openArticle(String key) {
+        if (!articles.containsKey(key)) return;
+        selectedArticleKey = key;
+        renderSelectedArticle();
+        cardLayout.show(pages, PAGE_INFO);
+        selectKeyInTree(key);
+    }
+
+    private void selectKeyInTree(String key) {
+        DefaultMutableTreeNode root = (DefaultMutableTreeNode) treeModel.getRoot();
+        if (root == null) return;
+        TreePath found = findPath(root, key);
+        if (found != null) {
+            infoTree.setSelectionPath(found);
+            infoTree.scrollPathToVisible(found);
+        }
+    }
+
+    private TreePath findPath(DefaultMutableTreeNode root, String key) {
+        Enumeration<?> e = root.depthFirstEnumeration();
+        while (e.hasMoreElements()) {
+            DefaultMutableTreeNode n = (DefaultMutableTreeNode) e.nextElement();
+            Object obj = n.getUserObject();
+            if (obj instanceof String && key.equals(obj)) return new TreePath(n.getPath());
+        }
+        return null;
+    }
+
+    private void renderSelectedArticle() {
+        if (selectedArticleKey == null) return;
+        Article a = articles.get(selectedArticleKey);
+        if (a == null) return;
+
+        breadcrumbLabel.setText("Home > " + sectionName(a.section) + " > " + a.category + " > " + a.subcategory);
+        articleTitleLabel.setText(a.title);
+        metaLabel.setText("Bron: " + a.sourceName + "  •  Laatste update: " + a.lastUpdated);
+
+        infoPane.setText(wrapHtml(a.getBody(readLevel), a));
+        checklistPane.setText(wrapHtml(a.checklistHtml, a));
+        faqPane.setText(wrapHtml(a.faqHtml, a));
+
+        infoPane.setCaretPosition(0);
+        checklistPane.setCaretPosition(0);
+        faqPane.setCaretPosition(0);
+
+        updateFavoriteButton();
+        rebuildRelated(a);
+
+        logViewed("Artikel: " + a.title);
+        saveUsersQuiet();
+    }
+
+    private String wrapHtml(String body, Article a) {
+        // Compacte styling (minder “lucht”)
+        return "<div style='font-family:Segoe UI, Arial; color:#0f172a; font-size:13px; line-height:1.6; margin:0; padding:0; max-width:820px;'>" +
+                body +
+                "<hr style='border:none;border-top:1px solid #e2e8f0;margin:14px 0;'/>" +
+                "<div style='color:#64748b;font-size:12px;'>" +
+                "<b>Bron:</b> " + esc(a.sourceName) + " (" + esc(a.sourceUrl) + ")<br/>" +
+                "<b>Disclaimer:</b> Dit is algemene informatie. Controleer altijd de officiële website." +
+                "</div></div>";
+    }
+
+    private void rebuildRelated(Article a) {
+        relatedPanel.removeAll();
+        if (a.relatedKeys == null || a.relatedKeys.isEmpty()) {
+            relatedPanel.add(new JLabel("Geen gerelateerde artikelen."));
+        } else {
+            for (String rk : a.relatedKeys) {
+                Article ra = articles.get(rk);
+                if (ra == null) continue;
+                JButton b = chipButton(ra.title, () -> openArticle(ra.key));
+                relatedPanel.add(b);
+            }
+        }
+        relatedPanel.revalidate();
+        relatedPanel.repaint();
+    }
+
+    private JButton chipButton(String text, Runnable onClick) {
+        JButton b = new JButton(text);
+        b.setFocusPainted(false);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(8, 10, 8, 10)
+        ));
+        b.setBackground(new Color(241, 245, 249));
+        b.setForeground(TEXT_DARK);
+        b.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        b.addActionListener(e -> onClick.run());
+        return b;
+    }
+
+    private void toggleFavorite() {
+        if (currentUser == null) {
+            JOptionPane.showMessageDialog(frame, "Log eerst in om op te slaan.", "Info", JOptionPane.INFORMATION_MESSAGE);
+            cardLayout.show(pages, PAGE_AUTH);
+            return;
+        }
+        if (selectedArticleKey == null) return;
+
+        if (currentUser.favorites.contains(selectedArticleKey)) currentUser.favorites.remove(selectedArticleKey);
+        else currentUser.favorites.add(selectedArticleKey);
+
+        updateFavoriteButton();
+        saveUsersQuiet();
+    }
+
+    private void updateFavoriteButton() {
+        if (selectedArticleKey == null) {
+            favoriteBtn.setText("☆ Opslaan");
+            return;
+        }
+        if (currentUser == null) {
+            favoriteBtn.setText("☆ Opslaan");
+            return;
+        }
+        favoriteBtn.setText(currentUser.favorites.contains(selectedArticleKey) ? "★ Opgeslagen" : "☆ Opslaan");
+    }
+
+    // =========================================================
+    // SEARCH PAGE (resultaten + filters)
+    // =========================================================
+    private JPanel buildSearchPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+        page.setBorder(new EmptyBorder(16, 22, 16, 22));
+
+        JPanel top = new JPanel();
+        top.setOpaque(false);
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+
+        searchTitleLabel = new JLabel("Zoeken");
+        searchTitleLabel.setFont(H1);
+        searchTitleLabel.setForeground(TEXT_DARK);
+        searchTitleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel row = new JPanel(new BorderLayout(10, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        searchField = new JTextField();
+        searchField.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        searchField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(10, 10, 10, 10)
+        ));
+        searchField.addActionListener(e -> runSearch());
+
+        searchFilterCombo = new JComboBox<>(new String[]{"Alles", "Onderwerpen", "Wetten & Regels", "Zorg organiseren"});
+        styleCombo(searchFilterCombo);
+
+        JButton searchBtn = primaryButton("Zoeken");
+        searchBtn.addActionListener(e -> runSearch());
+
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        right.setOpaque(false);
+        right.add(searchFilterCombo);
+        right.add(searchBtn);
+
+        row.add(searchField, BorderLayout.CENTER);
+        row.add(right, BorderLayout.EAST);
+
+        top.add(searchTitleLabel);
+        top.add(Box.createRigidArea(new Dimension(0, 10)));
+        top.add(row);
+
+        searchModel = new DefaultTableModel(new Object[][]{}, new String[]{"Key", "Sectie", "Snippet"}) {
+            @Override public boolean isCellEditable(int row, int col) { return false; }
+        };
+        searchTable = new JTable(searchModel);
+        searchTable.setRowHeight(28);
+        searchTable.setFont(P);
+        searchTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 12));
+
+        // Render "Key" column as Title
+        searchTable.getColumnModel().getColumn(0).setHeaderValue("Titel");
+        searchTable.getColumnModel().getColumn(0).setCellRenderer((table, value, isSelected, hasFocus, row1, col) -> {
+            JLabel l = new JLabel();
+            l.setOpaque(true);
+            l.setFont(P);
+            l.setBorder(new EmptyBorder(0, 8, 0, 8));
+            l.setBackground(isSelected ? new Color(219, 234, 254) : Color.WHITE);
+            l.setForeground(TEXT_DARK);
+
+            String key = String.valueOf(value);
+            Article a = articles.get(key);
+            l.setText(a != null ? a.title : key);
+            return l;
+        });
+
+        searchTable.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    int row1 = searchTable.getSelectedRow();
+                    if (row1 >= 0) {
+                        String key = (String) searchModel.getValueAt(row1, 0);
+                        Article a = articles.get(key);
+                        if (a != null) {
+                            currentSection = a.section;
+                            sectionDropdown.setSelectedIndex(a.section == Section.TOPICS ? 0 : a.section == Section.LAWS ? 1 : 2);
+                            buildTreeFromArticles();
+                            openArticle(a.key);
+                        }
+                    }
+                }
+            }
+        });
+
+        JScrollPane tableScroll = new JScrollPane(searchTable);
+        tableScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+
+        searchBackBtn = secondaryButton("Terug");
+        searchBackBtn.addActionListener(e -> cardLayout.show(pages, PAGE_HOME));
+
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 10));
+        bottom.setOpaque(false);
+        bottom.add(searchBackBtn);
+
+        page.add(top, BorderLayout.NORTH);
+        page.add(tableScroll, BorderLayout.CENTER);
+        page.add(bottom, BorderLayout.SOUTH);
+        return page;
+    }
+
+    private void openSearch(String query) {
+        cardLayout.show(pages, PAGE_SEARCH);
+        searchField.setText(query == null ? "" : query);
+        runSearch();
+    }
+
+    private void runSearch() {
+        String q = searchField.getText().trim();
+        int filter = searchFilterCombo.getSelectedIndex(); // 0 all, 1 topics, 2 laws, 3 organize
+
+        searchModel.setRowCount(0);
+        if (q.isEmpty()) return;
+
+        logSearch(q);
+        saveUsersQuiet();
+
+        String qLower = q.toLowerCase();
+
+        for (Article a : articles.values()) {
+            if (!matchesFilter(a, filter)) continue;
+
+            String hay = (a.title + " " + stripHtml(a.easyHtml) + " " + stripHtml(a.normalHtml)).toLowerCase();
+            if (hay.contains(qLower) || matchesSynonyms(a.key, qLower)) {
+                String snippet = makeSnippet(a, qLower);
+                searchModel.addRow(new Object[]{a.key, sectionName(a.section), snippet});
+            }
+        }
+
+        if (searchModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(frame, "Geen resultaten. Probeer een ander woord.", "Zoeken", JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    private boolean matchesFilter(Article a, int filterIdx) {
+        if (filterIdx == 0) return true;
+        if (filterIdx == 1) return a.section == Section.TOPICS;
+        if (filterIdx == 2) return a.section == Section.LAWS;
+        return a.section == Section.ORGANIZE;
+    }
+
+    private boolean matchesSynonyms(String articleKey, String qLower) {
+        Map<String, List<String>> synonyms = new HashMap<>();
+        synonyms.put("a.topic.digid", Arrays.asList("digid", "inloggen", "online", "app", "code"));
+        synonyms.put("a.topic.bank", Arrays.asList("bank", "rekening", "iban", "pin"));
+        synonyms.put("a.topic.insurance", Arrays.asList("zorgverzekering", "verzekering", "polis", "eigen risico"));
+        synonyms.put("a.law.work.contract", Arrays.asList("contract", "loon", "werk", "uren", "proeftijd", "loonstrook"));
+        synonyms.put("a.law.housing.rent", Arrays.asList("huur", "woning", "contract", "borg", "verhuurder"));
+        synonyms.put("a.law.money.benefits", Arrays.asList("toeslag", "zorgtoeslag", "huurtoeslag", "terugbetalen"));
+        synonyms.put("a.org.gp", Arrays.asList("huisarts", "dokter", "gp", "afspraak", "apotheek"));
+        synonyms.put("a.org.emergency", Arrays.asList("112", "spoed", "huisartsenpost", "noodgeval"));
+
+        List<String> keys = synonyms.get(articleKey);
+        if (keys == null) return false;
+
+        for (String s : keys) {
+            if (s.contains(qLower) || qLower.contains(s)) return true;
+        }
+        return false;
+    }
+
+    private String makeSnippet(Article a, String qLower) {
+        String plain = stripHtml(a.easyHtml);
+        if (plain.length() > 160) plain = plain.substring(0, 160) + "...";
+        return plain;
+    }
+
+    private static String stripHtml(String html) {
+        if (html == null) return "";
+        return html.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    // =========================================================
+    // CONTACT
+    // =========================================================
+    private JPanel buildContactPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+
+        JPanel box = cardBox();
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel("Contact / Aanmelding");
+        title.setFont(H1);
+        title.setForeground(TEXT_DARK);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JLabel nameLbl = labelDark("Naam");
+        JLabel phoneLbl = labelDark("Telefoon");
+        JLabel emailLbl = labelDark("E-mail");
+        JLabel msgLbl = labelDark("Bericht");
+
+        contactNameField = field();
+        contactPhoneField = field();
+        contactEmailField = field();
+
+        contactMsgArea = new JTextArea(6, 20);
+        contactMsgArea.setLineWrap(true);
+        contactMsgArea.setWrapStyleWord(true);
+        contactMsgArea.setFont(P);
+        JScrollPane msgScroll = new JScrollPane(contactMsgArea);
+        msgScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0; form.add(nameLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 0; gbc.weightx = 1; form.add(contactNameField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0; form.add(phoneLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 1; gbc.weightx = 1; form.add(contactPhoneField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 2; gbc.weightx = 0; form.add(emailLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 2; gbc.weightx = 1; form.add(contactEmailField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 3; gbc.weightx = 0; form.add(msgLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 3; gbc.weightx = 1; form.add(msgScroll, gbc);
+
+        JButton sendBtn = primaryButton("Versturen");
+        sendBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        contactStatusLabel = new JLabel(" ");
+        contactStatusLabel.setFont(P);
+        contactStatusLabel.setForeground(TEXT_MUTED);
+        contactStatusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        sendBtn.addActionListener(e -> {
+            String naam = contactNameField.getText().trim();
+            String bericht = contactMsgArea.getText().trim();
+            if (naam.isEmpty() || bericht.isEmpty()) {
+                contactStatusLabel.setText("Vul minimaal Naam en Bericht in.");
+                return;
+            }
+            System.out.println("=== CONTACT (" + APP_NAME + ") ===");
+            System.out.println("Naam: " + naam);
+            System.out.println("Tel: " + contactPhoneField.getText().trim());
+            System.out.println("Email: " + contactEmailField.getText().trim());
+            System.out.println("Bericht: " + bericht);
+            System.out.println("==============================");
+
+            contactStatusLabel.setText("Bedankt! Je bericht is opgeslagen (nu nog in console).");
+            contactNameField.setText("");
+            contactPhoneField.setText("");
+            contactEmailField.setText("");
+            contactMsgArea.setText("");
+        });
+
+        JButton backBtn = secondaryButton("Terug");
+        backBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        backBtn.addActionListener(e -> cardLayout.show(pages, PAGE_HOME));
+
+        box.add(title);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(form);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(sendBtn);
+        box.add(Box.createRigidArea(new Dimension(0, 8)));
+        box.add(contactStatusLabel);
+        box.add(Box.createRigidArea(new Dimension(0, 12)));
+        box.add(backBtn);
+
+        JPanel center = new JPanel(new GridBagLayout());
+        center.setBackground(BG);
+        center.setBorder(new EmptyBorder(18, 22, 18, 22));
+        center.add(box);
+
+        page.add(center, BorderLayout.CENTER);
+        return page;
+    }
+
+    // =========================================================
+    // HELP
+    // =========================================================
+    private JPanel buildHelpPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+
+        JPanel box = cardBox();
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel("Hulpvraag indienen");
+        title.setFont(H1);
+        title.setForeground(TEXT_DARK);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JLabel nameLbl = labelDark("Naam");
+        JLabel topicLbl = labelDark("Onderwerp");
+        JLabel msgLbl = labelDark("Hulpvraag");
+
+        helpNameField = field();
+        helpTopicCombo = new JComboBox<>(new String[]{
+                "DigiD / Online", "Werk / CV", "Wonen / Huur", "Zorg", "Geld / Toeslagen", "Overig"
+        });
+        styleCombo(helpTopicCombo);
+
+        helpMsgArea = new JTextArea(6, 20);
+        helpMsgArea.setLineWrap(true);
+        helpMsgArea.setWrapStyleWord(true);
+        helpMsgArea.setFont(P);
+        JScrollPane msgScroll = new JScrollPane(helpMsgArea);
+        msgScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0; form.add(nameLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 0; gbc.weightx = 1; form.add(helpNameField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0; form.add(topicLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 1; gbc.weightx = 1; form.add(helpTopicCombo, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 2; gbc.weightx = 0; form.add(msgLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 2; gbc.weightx = 1; form.add(msgScroll, gbc);
+
+        JButton sendBtn = primaryButton("Versturen");
+        sendBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        helpStatusLabel = new JLabel(" ");
+        helpStatusLabel.setFont(P);
+        helpStatusLabel.setForeground(TEXT_MUTED);
+        helpStatusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        sendBtn.addActionListener(e -> {
+            String naam = helpNameField.getText().trim();
+            String onderwerp = (String) helpTopicCombo.getSelectedItem();
+            String bericht = helpMsgArea.getText().trim();
+
+            if (naam.isEmpty() || bericht.isEmpty()) {
+                helpStatusLabel.setText("Vul minimaal Naam en Hulpvraag in.");
+                return;
+            }
+
+            String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date());
+            String lang = getLanguageLabel(currentLang);
+
+            overviewModel.addRow(new Object[]{ts, naam, lang, onderwerp, bericht});
+
+            if (currentUser != null) {
+                currentUser.requests.add(new HelpRequest(ts, onderwerp, bericht, "In behandeling"));
+                saveUsersQuiet();
+            }
+
+            helpStatusLabel.setText("Dankjewel! Je hulpvraag is toegevoegd.");
+            helpNameField.setText("");
+            helpMsgArea.setText("");
+
+            cardLayout.show(pages, PAGE_OVERVIEW);
+        });
+
+        JButton backBtn = secondaryButton("Terug");
+        backBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        backBtn.addActionListener(e -> cardLayout.show(pages, PAGE_HOME));
+
+        box.add(title);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(form);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(sendBtn);
+        box.add(Box.createRigidArea(new Dimension(0, 8)));
+        box.add(helpStatusLabel);
+        box.add(Box.createRigidArea(new Dimension(0, 12)));
+        box.add(backBtn);
+
+        JPanel center = new JPanel(new GridBagLayout());
+        center.setBackground(BG);
+        center.setBorder(new EmptyBorder(18, 22, 18, 22));
+        center.add(box);
+
+        page.add(center, BorderLayout.CENTER);
+        return page;
+    }
+
+    // =========================================================
+    // OVERVIEW
+    // =========================================================
+    private JPanel buildOverviewPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+
+        JPanel box = cardBox();
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+
+        overviewTitleLabel = new JLabel("Overzicht hulpvragen (alle)");
+        overviewTitleLabel.setFont(H1);
+        overviewTitleLabel.setForeground(TEXT_DARK);
+        overviewTitleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        overviewTable = new JTable(overviewModel);
+        overviewTable.setRowHeight(26);
+        overviewTable.setFont(P);
+        overviewTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 12));
+
+        JScrollPane sp = new JScrollPane(overviewTable);
+        sp.setBorder(BorderFactory.createLineBorder(BORDER));
+        sp.setPreferredSize(new Dimension(940, 420));
+
+        JButton clearBtn = secondaryButton("Wis alles");
+        clearBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        clearBtn.addActionListener(e -> overviewModel.setRowCount(0));
+
+        JButton backBtn = secondaryButton("Terug");
+        backBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        backBtn.addActionListener(e -> cardLayout.show(pages, PAGE_HOME));
+
+        box.add(overviewTitleLabel);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(sp);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(clearBtn);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(backBtn);
+
+        JPanel center = new JPanel(new GridBagLayout());
+        center.setBackground(BG);
+        center.setBorder(new EmptyBorder(18, 22, 18, 22));
+        center.add(box);
+
+        page.add(center, BorderLayout.CENTER);
+        return page;
+    }
+
+    // =========================================================
+    // ACCOUNT (overzichtelijker + meer functies)
+    // =========================================================
+    private JPanel buildAccountPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+
+        JPanel box = cardBox();
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+
+        accountTitleLabel = new JLabel("Mijn " + APP_NAME);
+        accountTitleLabel.setFont(H1);
+        accountTitleLabel.setForeground(TEXT_DARK);
+        accountTitleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        accountUserLabel = new JLabel("Niet ingelogd");
+        accountUserLabel.setFont(P);
+        accountUserLabel.setForeground(TEXT_MUTED);
+        accountUserLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        // ---- TAB 1: Mijn vragen (met notitie, status, verwijderen, export)
+        JPanel t1 = new JPanel();
+        t1.setLayout(new BoxLayout(t1, BoxLayout.Y_AXIS));
+        t1.setBackground(CARD_BG);
+        t1.setBorder(new EmptyBorder(10, 10, 10, 10));
+
+        accountReqModel = new DefaultTableModel(new Object[][]{}, new String[]{"Tijd", "Onderwerp", "Bericht", "Status"}) {
+            @Override public boolean isCellEditable(int row, int col) { return false; }
+        };
+        accountReqTable = new JTable(accountReqModel);
+        accountReqTable.setRowHeight(26);
+        accountReqTable.setFont(P);
+        accountReqTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 12));
+
+        JScrollPane reqScroll = new JScrollPane(accountReqTable);
+        reqScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+        reqScroll.setPreferredSize(new Dimension(980, 240));
+
+        JLabel noteLbl = new JLabel("Notitie (voor jezelf)");
+        noteLbl.setFont(H2);
+        noteLbl.setForeground(TEXT_DARK);
+        noteLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        noteArea = new JTextArea(4, 20);
+        noteArea.setLineWrap(true);
+        noteArea.setWrapStyleWord(true);
+        noteArea.setFont(P);
+
+        JScrollPane noteScroll = new JScrollPane(noteArea);
+        noteScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+        noteScroll.setPreferredSize(new Dimension(980, 90));
+        noteScroll.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        accountReqTable.getSelectionModel().addListSelectionListener(e -> {
+            int row = accountReqTable.getSelectedRow();
+            if (row >= 0 && currentUser != null && row < currentUser.requests.size()) {
+                noteArea.setText(currentUser.requests.get(row).note == null ? "" : currentUser.requests.get(row).note);
+            }
+        });
+
+        JButton statusBtn = secondaryButton("Status aanpassen");
+        statusBtn.addActionListener(e -> changeStatusForSelectedRequest());
+
+        JButton saveNoteBtn = secondaryButton("Notitie opslaan");
+        saveNoteBtn.addActionListener(e -> saveNoteForSelectedRequest());
+
+        JButton deleteReqBtn = secondaryButton("Verwijder vraag");
+        deleteReqBtn.addActionListener(e -> deleteSelectedRequest());
+
+        JButton exportBtn = secondaryButton("Export CSV");
+        exportBtn.addActionListener(e -> exportRequestsCsv());
+
+        JPanel reqActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        reqActions.setOpaque(false);
+        reqActions.setAlignmentX(Component.LEFT_ALIGNMENT);
+        reqActions.add(statusBtn);
+        reqActions.add(saveNoteBtn);
+        reqActions.add(deleteReqBtn);
+        reqActions.add(exportBtn);
+
+        t1.add(reqScroll);
+        t1.add(Box.createRigidArea(new Dimension(0, 10)));
+        t1.add(noteLbl);
+        t1.add(Box.createRigidArea(new Dimension(0, 6)));
+        t1.add(noteScroll);
+        t1.add(Box.createRigidArea(new Dimension(0, 10)));
+        t1.add(reqActions);
+
+        // ---- TAB 2: Favorieten (toon titels, openen, verwijderen)
+        JPanel t2 = new JPanel(new BorderLayout(10, 10));
+        t2.setBackground(CARD_BG);
+        t2.setBorder(new EmptyBorder(10, 10, 10, 10));
+
+        favoritesModel = new DefaultListModel<>();
+        favoritesList = new JList<>(favoritesModel);
+        favoritesList.setBorder(new EmptyBorder(8, 8, 8, 8));
+        favoritesList.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+
+        favoritesList.setCellRenderer((list, value, index, isSelected, cellHasFocus) -> {
+            JLabel l = new JLabel();
+            l.setOpaque(true);
+            l.setBorder(new EmptyBorder(8, 8, 8, 8));
+            l.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+
+            String key = String.valueOf(value);
+            Article a = articles.get(key);
+            l.setText(a != null ? a.title : key);
+
+            l.setBackground(isSelected ? new Color(219, 234, 254) : Color.WHITE);
+            l.setForeground(TEXT_DARK);
+            return l;
+        });
+
+        favoritesList.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) openFavoriteSelected();
+            }
+        });
+
+        JButton openFavBtn = secondaryButton("Open artikel");
+        openFavBtn.addActionListener(e -> openFavoriteSelected());
+
+        JButton removeFavBtn = secondaryButton("Verwijder favoriet");
+        removeFavBtn.addActionListener(e -> removeSelectedFavorite());
+
+        JPanel favActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        favActions.setOpaque(false);
+        favActions.add(openFavBtn);
+        favActions.add(removeFavBtn);
+
+        t2.add(new JScrollPane(favoritesList), BorderLayout.CENTER);
+        t2.add(favActions, BorderLayout.SOUTH);
+
+        // ---- TAB 3: Geschiedenis (kopieer + wis)
+        JPanel t3 = new JPanel();
+        t3.setLayout(new BoxLayout(t3, BoxLayout.Y_AXIS));
+        t3.setBackground(CARD_BG);
+        t3.setBorder(new EmptyBorder(10, 10, 10, 10));
+
+        JLabel v1 = new JLabel("Bekeken");
+        v1.setFont(H2);
+        v1.setForeground(TEXT_DARK);
+        v1.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        accountViewedArea = new JTextArea(6, 20);
+        accountViewedArea.setFont(P);
+        accountViewedArea.setEditable(false);
+        accountViewedArea.setLineWrap(true);
+        accountViewedArea.setWrapStyleWord(true);
+
+        JScrollPane vScroll = new JScrollPane(accountViewedArea);
+        vScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+        vScroll.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel v2 = new JLabel("Zoekgeschiedenis");
+        v2.setFont(H2);
+        v2.setForeground(TEXT_DARK);
+        v2.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        accountSearchArea = new JTextArea(5, 20);
+        accountSearchArea.setFont(P);
+        accountSearchArea.setEditable(false);
+        accountSearchArea.setLineWrap(true);
+        accountSearchArea.setWrapStyleWord(true);
+
+        JScrollPane sScroll = new JScrollPane(accountSearchArea);
+        sScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+        sScroll.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton copyHistoryBtn = secondaryButton("Kopieer geschiedenis");
+        copyHistoryBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        copyHistoryBtn.addActionListener(e -> copyHistory());
+
+        JButton clearHistoryBtn = secondaryButton("Wis geschiedenis");
+        clearHistoryBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        clearHistoryBtn.addActionListener(e -> clearHistory());
+
+        JPanel histActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        histActions.setOpaque(false);
+        histActions.setAlignmentX(Component.LEFT_ALIGNMENT);
+        histActions.add(copyHistoryBtn);
+        histActions.add(clearHistoryBtn);
+
+        t3.add(v1);
+        t3.add(Box.createRigidArea(new Dimension(0, 6)));
+        t3.add(vScroll);
+        t3.add(Box.createRigidArea(new Dimension(0, 12)));
+        t3.add(v2);
+        t3.add(Box.createRigidArea(new Dimension(0, 6)));
+        t3.add(sScroll);
+        t3.add(Box.createRigidArea(new Dimension(0, 10)));
+        t3.add(histActions);
+
+        // ---- TAB 4: Profiel (wachtwoord, uitloggen, account verwijderen)
+        JPanel t4 = new JPanel();
+        t4.setLayout(new BoxLayout(t4, BoxLayout.Y_AXIS));
+        t4.setBackground(CARD_BG);
+        t4.setBorder(new EmptyBorder(10, 10, 10, 10));
+
+        JLabel profileLbl = new JLabel("Profiel & instellingen");
+        profileLbl.setFont(H2);
+        profileLbl.setForeground(TEXT_DARK);
+        profileLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel passRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        passRow.setOpaque(false);
+        passRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel newPassLbl = labelDark("Nieuw wachtwoord:");
+        JPasswordField newPassField = new JPasswordField(16);
+        newPassField.setFont(P);
+        newPassField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(8, 8, 8, 8)
+        ));
+
+        JButton changePassBtn = secondaryButton("Wijzig wachtwoord");
+        changePassBtn.addActionListener(e -> {
+            if (currentUser == null) {
+                JOptionPane.showMessageDialog(frame, "Log eerst in.", "Info", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            String np = new String(newPassField.getPassword()).trim();
+            if (np.isEmpty() || np.length() < 4) {
+                JOptionPane.showMessageDialog(frame, "Kies minimaal 4 tekens.", "Info", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            currentUser.password = np;
+            saveUsersQuiet();
+            newPassField.setText("");
+            JOptionPane.showMessageDialog(frame, "Wachtwoord gewijzigd.");
+        });
+
+        passRow.add(newPassLbl);
+        passRow.add(newPassField);
+        passRow.add(changePassBtn);
+
+        JButton logoutBtn = secondaryButton("Uitloggen");
+        logoutBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        logoutBtn.addActionListener(e -> logout());
+
+        JButton deleteAccountBtn = dangerButton("Account verwijderen");
+        deleteAccountBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        deleteAccountBtn.addActionListener(e -> deleteAccount());
+
+        JLabel warn = new JLabel("Let op: account verwijderen is definitief (prototype).");
+        warn.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        warn.setForeground(TEXT_MUTED);
+        warn.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        t4.add(profileLbl);
+        t4.add(Box.createRigidArea(new Dimension(0, 10)));
+        t4.add(passRow);
+        t4.add(Box.createRigidArea(new Dimension(0, 12)));
+        t4.add(logoutBtn);
+        t4.add(Box.createRigidArea(new Dimension(0, 8)));
+        t4.add(deleteAccountBtn);
+        t4.add(Box.createRigidArea(new Dimension(0, 6)));
+        t4.add(warn);
+
+        tabs.addTab("Mijn vragen", t1);
+        tabs.addTab("Favorieten", t2);
+        tabs.addTab("Geschiedenis", t3);
+        tabs.addTab("Profiel", t4);
+
+        JButton backBtn = secondaryButton("Terug");
+        backBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        backBtn.addActionListener(e -> cardLayout.show(pages, PAGE_HOME));
+
+        box.add(accountTitleLabel);
+        box.add(Box.createRigidArea(new Dimension(0, 4)));
+        box.add(accountUserLabel);
+        box.add(Box.createRigidArea(new Dimension(0, 12)));
+        box.add(tabs);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(backBtn);
+
+        JPanel center = new JPanel(new GridBagLayout());
+        center.setBackground(BG);
+        center.setBorder(new EmptyBorder(18, 22, 18, 22));
+        center.add(box);
+
+        page.add(center, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void openAccount() {
+        if (currentUser == null) {
+            cardLayout.show(pages, PAGE_AUTH);
+            return;
+        }
+        refreshAccountUI();
+        cardLayout.show(pages, PAGE_ACCOUNT);
+    }
+
+    private void refreshAccountUI() {
+        if (currentUser == null) return;
+
+        accountUserLabel.setText("Ingelogd als: " + currentUser.username);
+
+        // requests
+        accountReqModel.setRowCount(0);
+        for (HelpRequest r : currentUser.requests) {
+            accountReqModel.addRow(new Object[]{r.timestamp, r.topic, r.message, r.status});
+        }
+
+        // favorites (store keys, renderer shows title)
+        favoritesModel.clear();
+        for (String key : currentUser.favorites) favoritesModel.addElement(key);
+
+        // history
+        accountViewedArea.setText(String.join("\n", bulletList(currentUser.viewedInfo)));
+        accountSearchArea.setText(String.join("\n", bulletList(currentUser.searchHistory)));
+        accountViewedArea.setCaretPosition(0);
+        accountSearchArea.setCaretPosition(0);
+
+        noteArea.setText("");
+    }
+
+    private void changeStatusForSelectedRequest() {
+        if (currentUser == null) return;
+        int row = accountReqTable.getSelectedRow();
+        if (row < 0 || row >= currentUser.requests.size()) {
+            JOptionPane.showMessageDialog(frame, "Selecteer eerst een hulpvraag.", "Info", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String[] options = {"In behandeling", "Beantwoord", "Afgehandeld"};
+        String current = currentUser.requests.get(row).status;
+
+        String choice = (String) JOptionPane.showInputDialog(
+                frame,
+                "Kies nieuwe status:",
+                "Status aanpassen",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                options,
+                current
+        );
+        if (choice == null) return;
+
+        currentUser.requests.get(row).status = choice;
+        refreshAccountUI();
+        saveUsersQuiet();
+    }
+
+    private void saveNoteForSelectedRequest() {
+        if (currentUser == null) return;
+        int row = accountReqTable.getSelectedRow();
+        if (row < 0 || row >= currentUser.requests.size()) {
+            JOptionPane.showMessageDialog(frame, "Selecteer eerst een hulpvraag.", "Info", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        currentUser.requests.get(row).note = noteArea.getText().trim();
+        saveUsersQuiet();
+        JOptionPane.showMessageDialog(frame, "Notitie opgeslagen.");
+    }
+
+    private void deleteSelectedRequest() {
+        if (currentUser == null) return;
+        int row = accountReqTable.getSelectedRow();
+        if (row < 0 || row >= currentUser.requests.size()) {
+            JOptionPane.showMessageDialog(frame, "Selecteer eerst een hulpvraag.", "Info", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(frame, "Weet je zeker dat je deze vraag wilt verwijderen?", "Bevestigen", JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) return;
+
+        currentUser.requests.remove(row);
+        refreshAccountUI();
+        saveUsersQuiet();
+    }
+
+    private void exportRequestsCsv() {
+        if (currentUser == null) return;
+
+        JFileChooser chooser = new JFileChooser();
+        chooser.setSelectedFile(new File(APP_NAME + "_vragen_" + currentUser.username + ".csv"));
+        int res = chooser.showSaveDialog(frame);
+        if (res != JFileChooser.APPROVE_OPTION) return;
+
+        File file = chooser.getSelectedFile();
+        try (PrintWriter pw = new PrintWriter(new FileWriter(file))) {
+            pw.println("tijd,onderwerp,bericht,status,notitie");
+            for (HelpRequest r : currentUser.requests) {
+                pw.println(csv(r.timestamp) + "," + csv(r.topic) + "," + csv(r.message) + "," + csv(r.status) + "," + csv(r.note));
+            }
+            JOptionPane.showMessageDialog(frame, "Export gelukt: " + file.getName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Export mislukt: " + ex.getMessage());
+        }
+    }
+
+    private void openFavoriteSelected() {
+        int idx = favoritesList.getSelectedIndex();
+        if (idx < 0) return;
+        String key = favoritesModel.get(idx);
+        Article a = articles.get(key);
+        if (a == null) return;
+
+        currentSection = a.section;
+        sectionDropdown.setSelectedIndex(a.section == Section.TOPICS ? 0 : a.section == Section.LAWS ? 1 : 2);
+        buildTreeFromArticles();
+        openArticle(a.key);
+    }
+
+    private void removeSelectedFavorite() {
+        if (currentUser == null) return;
+        int idx = favoritesList.getSelectedIndex();
+        if (idx < 0) return;
+        String key = favoritesModel.get(idx);
+
+        currentUser.favorites.remove(key);
+        refreshAccountUI();
+        saveUsersQuiet();
+    }
+
+    private void copyHistory() {
+        if (currentUser == null) return;
+        String text = "Bekeken:\n" + accountViewedArea.getText() + "\n\nZoeken:\n" + accountSearchArea.getText();
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+        JOptionPane.showMessageDialog(frame, "Geschiedenis gekopieerd.");
+    }
+
+    private void clearHistory() {
+        if (currentUser == null) return;
+        int confirm = JOptionPane.showConfirmDialog(frame, "Geschiedenis wissen?", "Bevestigen", JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) return;
+
+        currentUser.viewedInfo.clear();
+        currentUser.searchHistory.clear();
+        refreshAccountUI();
+        saveUsersQuiet();
+    }
+
+    private void deleteAccount() {
+        if (currentUser == null) return;
+
+        int confirm = JOptionPane.showConfirmDialog(frame,
+                "Weet je zeker dat je je account wilt verwijderen?\nDit kan niet teruggedraaid worden.",
+                "Account verwijderen",
+                JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) return;
+
+        users.remove(currentUser.username.toLowerCase());
+        currentUser = null;
+        saveUsersQuiet();
+        updateLoginUI();
+
+        JOptionPane.showMessageDialog(frame, "Account verwijderd.");
+        cardLayout.show(pages, PAGE_HOME);
+    }
+
+    // =========================================================
+    // AUTH
+    // =========================================================
+    private JPanel buildAuthPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(BG);
+
+        JPanel box = cardBox();
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel("Inloggen / Account maken");
+        title.setFont(H1);
+        title.setForeground(TEXT_DARK);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(8, 6, 8, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JLabel userLbl = labelDark("Gebruikersnaam");
+        JLabel passLbl = labelDark("Wachtwoord");
+
+        authUsernameField = field();
+
+        authPasswordField = new JPasswordField(20);
+        authPasswordField.setFont(P);
+        authPasswordField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(8, 8, 8, 8)
+        ));
+
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0; form.add(userLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 0; gbc.weightx = 1; form.add(authUsernameField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0; form.add(passLbl, gbc);
+        gbc.gridx = 1; gbc.gridy = 1; gbc.weightx = 1; form.add(authPasswordField, gbc);
+
+        JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        btnRow.setOpaque(false);
+        btnRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton loginBtn = primaryButton("Inloggen");
+        JButton regBtn = secondaryButton("Account maken");
+        JButton backBtn = secondaryButton("Terug");
+
+        loginBtn.addActionListener(e -> doLogin());
+        regBtn.addActionListener(e -> doRegister());
+        backBtn.addActionListener(e -> cardLayout.show(pages, PAGE_HOME));
+
+        btnRow.add(loginBtn);
+        btnRow.add(regBtn);
+        btnRow.add(backBtn);
+
+        authStatusLabel = new JLabel(" ");
+        authStatusLabel.setFont(P);
+        authStatusLabel.setForeground(TEXT_MUTED);
+        authStatusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        box.add(title);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(form);
+        box.add(Box.createRigidArea(new Dimension(0, 10)));
+        box.add(btnRow);
+        box.add(Box.createRigidArea(new Dimension(0, 8)));
+        box.add(authStatusLabel);
+
+        JPanel center = new JPanel(new GridBagLayout());
+        center.setBackground(BG);
+        center.setBorder(new EmptyBorder(18, 22, 18, 22));
+        center.add(box);
+
+        page.add(center, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void doRegister() {
+        String u = authUsernameField.getText().trim();
+        String p = new String(authPasswordField.getPassword());
+
+        if (u.isEmpty() || p.isEmpty()) {
+            authStatusLabel.setText("Vul gebruikersnaam en wachtwoord in.");
+            return;
+        }
+        if (users.containsKey(u.toLowerCase())) {
+            authStatusLabel.setText("Deze gebruikersnaam bestaat al.");
+            return;
+        }
+
+        User user = new User(u, p);
+        users.put(u.toLowerCase(), user);
+        currentUser = user;
+
+        authStatusLabel.setText("Account gemaakt en ingelogd.");
+        updateLoginUI();
+        saveUsersQuiet();
+
+        refreshAccountUI();
+        cardLayout.show(pages, PAGE_ACCOUNT);
+    }
+
+    private void doLogin() {
+        String u = authUsernameField.getText().trim();
+        String p = new String(authPasswordField.getPassword());
+
+        if (u.isEmpty() || p.isEmpty()) {
+            authStatusLabel.setText("Vul gebruikersnaam en wachtwoord in.");
+            return;
+        }
+
+        User user = users.get(u.toLowerCase());
+        if (user == null || !user.password.equals(p)) {
+            authStatusLabel.setText("Onjuiste gebruikersnaam of wachtwoord.");
+            return;
+        }
+
+        currentUser = user;
+        authStatusLabel.setText("Inloggen gelukt.");
+        updateLoginUI();
+        saveUsersQuiet();
+
+        refreshAccountUI();
+        cardLayout.show(pages, PAGE_ACCOUNT);
+    }
+
+    private void logout() {
+        currentUser = null;
+        updateLoginUI();
+        JOptionPane.showMessageDialog(frame, "Je bent uitgelogd.");
+        cardLayout.show(pages, PAGE_HOME);
+    }
+
+    private void updateLoginUI() {
+        if (currentUser == null) {
+            btnLoginLogout.setText("Inloggen");
+            btnAccount.setText("Mijn " + APP_NAME);
+        } else {
+            btnLoginLogout.setText("Uitloggen");
+            btnAccount.setText("Mijn " + APP_NAME + " (" + currentUser.username + ")");
+        }
+        updateFavoriteButton();
+    }
+
+    // =========================================================
+    // History logs
+    // =========================================================
+    private void logViewed(String item) {
+        if (currentUser == null) return;
+        addUniqueTail(currentUser.viewedInfo, item, 60);
+    }
+
+    private void logSearch(String query) {
+        if (currentUser == null) return;
+        addUniqueTail(currentUser.searchHistory, query, 60);
+    }
+
+    private void addUniqueTail(List<String> list, String item, int max) {
+        if (item == null || item.isEmpty()) return;
+        if (!list.isEmpty() && list.get(list.size() - 1).equals(item)) return;
+        list.add(item);
+        while (list.size() > max) list.remove(0);
+    }
+
+    private List<String> bulletList(List<String> items) {
+        List<String> out = new ArrayList<>();
+        for (String s : items) out.add("• " + s);
+        return out;
+    }
+
+    // =========================================================
+    // UI helpers
+    // =========================================================
+    private JPanel cardBox() {
+        JPanel box = new JPanel();
+        box.setBackground(CARD_BG);
+        box.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                new EmptyBorder(18, 18, 18, 18)
+        ));
+        return box;
+    }
+
+    private JLabel labelDark(String text) {
+        JLabel l = new JLabel(text);
+        l.setForeground(TEXT_DARK);
+        l.setFont(P);
+        return l;
+    }
+
+    private JTextField field() {
+        JTextField f = new JTextField(20);
+        f.setFont(P);
+        f.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(8, 8, 8, 8)
+        ));
+        return f;
+    }
+
+    private JButton primaryButton(String text) {
+        JButton b = new JButton(text);
+        b.setBackground(ACCENT_BLUE);
+        b.setForeground(TEXT_LIGHT);
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+
+    private JButton secondaryButton(String text) {
+        JButton b = new JButton(text);
+        b.setBackground(new Color(241, 245, 249));
+        b.setForeground(TEXT_DARK);
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(10, 14, 10, 14)
+        ));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+
+    private JButton dangerButton(String text) {
+        JButton b = new JButton(text);
+        b.setBackground(ACCENT_RED);
+        b.setForeground(TEXT_LIGHT);
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+
+    private static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
+    }
+
+    private String csv(String s) {
+        if (s == null) return "\"\"";
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    private String getLanguageLabel(Lang lang) {
+        if (lang == Lang.NL) return "Nederlands";
+        if (lang == Lang.EN) return "English";
+        if (lang == Lang.AR) return "العربية";
+        return "中文";
+    }
+
+    private String sectionName(Section s) {
+        if (s == Section.TOPICS) return "Onderwerpen";
+        if (s == Section.LAWS) return "Wetten & Regels";
+        return "Zorg organiseren";
+    }
+
+    // =========================================================
+    // Persistence
+    // =========================================================
+    private void saveUsersQuiet() {
+        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(DATA_FILE))) {
+            oos.writeObject(users);
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressWarnings("unchecked")
+    private void loadUsers() {
+        File f = new File(DATA_FILE);
+        if (!f.exists()) return;
+        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(f))) {
+            Object obj = ois.readObject();
+            if (obj instanceof Map) {
+                Map<String, User> loaded = (Map<String, User>) obj;
+                users.clear();
+                users.putAll(loaded);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // =========================================================
+    // Articles (meer info per onderwerp)
+    // =========================================================
+    private void seedArticles() {
+        // ---------------- TOPICS ----------------
+        addArticle(new Article(
+                "a.topic.language",
+                Section.TOPICS,
+                "Taal",
+                "Nederlands leren",
+                "Nederlands begrijpen in 3 stappen",
+                "<ol>" +
+                        "<li><b>Start klein (A1):</b> woorden voor supermarkt, huisarts, reizen.</li>" +
+                        "<li><b>Oefen brieven:</b> zoek datum, afzender, wat vragen ze?</li>" +
+                        "<li><b>Vraag hulp:</b> bibliotheek, taalcafé, taalhuis.</li>" +
+                        "</ol>" +
+                        "<p><b>Veelgemaakte fout:</b> brieven laten liggen. Open post dezelfde dag.</p>" +
+                        "<p><b>Hulp:</b> bibliotheek of gemeente kan soms helpen met uitleg.</p>",
+                "<p><b>Doel:</b> zelfstandig basiszaken regelen.</p>" +
+                        "<ul>" +
+                        "<li>Dagelijks 10–20 minuten oefenen (woorden + zinnen)</li>" +
+                        "<li>Luisteren (NL tv/YouTube) + mee lezen</li>" +
+                        "<li>Brieven structureren: datum, onderwerp, actie</li>" +
+                        "</ul>" +
+                        "<p><b>Tip:</b> Maak een map: “post”, “werk”, “zorg”.</p>",
+                "<ul>" +
+                        "<li>Heb je een oefen-app of cursus gekozen?</li>" +
+                        "<li>Heb je iemand/plek om vragen te stellen?</li>" +
+                        "<li>Bewaar je belangrijke brieven?</li>" +
+                        "</ul>",
+                "<p><b>Vraag:</b> Waar kan ik oefenen?</p><p><b>Antwoord:</b> Bibliotheek/taalhuis/taalcafé en online oefenen.</p>" +
+                        "<p><b>Vraag:</b> Ik snap brieven niet. Wat nu?</p><p><b>Antwoord:</b> Vraag om uitleg (bibliotheek, begeleider, gemeente).</p>",
+                "Overheidsinformatie (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.topic.letters", "a.topic.digid")
+        ));
+
+        addArticle(new Article(
+                "a.topic.letters",
+                Section.TOPICS,
+                "Basis",
+                "Brieven begrijpen",
+                "Brieven begrijpen: zo pak je het aan",
+                "<p><b>Stap 1:</b> Zoek <b>datum</b> en <b>afzender</b> (wie stuurt dit?).</p>" +
+                        "<p><b>Stap 2:</b> Zoek het <b>onderwerp</b> (waar gaat het over?).</p>" +
+                        "<p><b>Stap 3:</b> Zoek wat jij moet doen: <b>betalen</b>, <b>bellen</b> of <b>formulier invullen</b>.</p>" +
+                        "<p><b>Tip:</b> Omcirkel het “wat moet je doen” gedeelte.</p>",
+                "<ul>" +
+                        "<li><b>Scan op kernwoorden:</b> “u moet”, “voor”, “deadline”, “binnen 14 dagen”.</li>" +
+                        "<li><b>Maak lijst:</b> actie + datum + contact.</li>" +
+                        "<li><b>Bewaar bewijs:</b> screenshots, brieven, bevestigingen.</li>" +
+                        "</ul>",
+                "<ul><li>Heb je de deadline gevonden?</li><li>Weet je wat je moet doen?</li><li>Heb je hulp nodig?</li></ul>",
+                "<p><b>Vraag:</b> Ik ben bang iets fout te doen.</p><p><b>Antwoord:</b> Vraag hulp voordat je betaalt of iets invult.</p>",
+                "Overheidsinformatie (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.topic.language", "a.law.money.benefits")
+        ));
+
+        addArticle(new Article(
+                "a.topic.digid",
+                Section.TOPICS,
+                "Online regelen",
+                "DigiD",
+                "DigiD: online inloggen (basis)",
+                "<p><b>DigiD</b> is jouw digitale inlog voor officiële websites.</p>" +
+                        "<ul><li>Je gebruikt het voor o.a. toeslagen, zorg, gemeente.</li>" +
+                        "<li>Bewaar je codes veilig.</li></ul>" +
+                        "<p><b>Tip:</b> Deel je inlog nooit via WhatsApp.</p>",
+                "<p><b>Stappen</b> (globaal):</p>" +
+                        "<ol><li>Vraag DigiD aan</li><li>Activeer</li><li>Gebruik app of sms</li></ol>" +
+                        "<p><b>Veiligheid:</b> gebruik een sterk wachtwoord en zet meldingen aan.</p>",
+                "<ul><li>Heb je ID/documenten?</li><li>Heb je DigiD geactiveerd?</li><li>Heb je een veilige pincode?</li></ul>",
+                "<p><b>Vraag:</b> Kan iemand anders mijn DigiD maken?</p><p><b>Antwoord:</b> Alleen met jouw gegevens. Wees voorzichtig met hulp.</p>",
+                "DigiD info (prototype)",
+                "https://www.digid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.money.benefits", "a.topic.letters")
+        ));
+
+        addArticle(new Article(
+                "a.topic.bank",
+                Section.TOPICS,
+                "Geld",
+                "Bankrekening",
+                "Bankrekening openen: wat heb je nodig?",
+                "<ul>" +
+                        "<li>ID/paspoort (of verblijfsdocument)</li>" +
+                        "<li>Adres (of postadres)</li>" +
+                        "<li>Soms BSN</li>" +
+                        "</ul>" +
+                        "<p><b>Tip:</b> Vraag bij afspraak welke papieren je moet meenemen.</p>",
+                "<p><b>Waarom belangrijk?</b> Salaris, huur en toeslagen gaan vaak via bank.</p>" +
+                        "<ol><li>Vergelijk banken</li><li>Maak afspraak (online of in kantoor)</li><li>Neem documenten mee</li></ol>" +
+                        "<p><b>Let op:</b> Pas op voor “tussenpersonen” die geld vragen.</p>",
+                "<ul><li>Heb je ID?</li><li>Weet je je adres/ postadres?</li><li>Heb je een afspraak?</li></ul>",
+                "<p><b>Vraag:</b> Kan ik zonder vast adres?</p><p><b>Antwoord:</b> Soms is postadres mogelijk. Vraag bij bank/gemeente.</p>",
+                "Bank info (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.money.benefits", "a.org.debthelp")
+        ));
+
+        addArticle(new Article(
+                "a.topic.insurance",
+                Section.TOPICS,
+                "Zorg",
+                "Zorgverzekering",
+                "Zorgverzekering: basis uitleg",
+                "<p><b>Zorgverzekering</b> helpt bij kosten van zorg.</p>" +
+                        "<ul><li>Je betaalt elke maand premie</li><li>Eigen risico kan bestaan</li></ul>" +
+                        "<p><b>Tip:</b> Vraag hulp als je brieven van zorgverzekeraar krijgt.</p>",
+                "<p><b>Wat om te checken:</b></p>" +
+                        "<ul><li>Premie per maand</li><li>Eigen risico</li><li>Wat wordt vergoed</li></ul>" +
+                        "<p><b>Hulp:</b> gemeente/organisatie kan soms uitleg geven.</p>",
+                "<ul><li>Weet je waar je je kan aanmelden?</li><li>Weet je wat eigen risico is?</li><li>Bewaar je polis?</li></ul>",
+                "<p><b>Vraag:</b> Ik snap de polis niet.</p><p><b>Antwoord:</b> Vraag uitleg voordat je iets tekent of verandert.</p>",
+                "Zorg info (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.org.gp", "a.topic.letters")
+        ));
+
+        // ---------------- LAWS ----------------
+        addArticle(new Article(
+                "a.law.work.contract",
+                Section.LAWS,
+                "Wetten & Regels",
+                "Werk",
+                "Werkcontract: waar let je op?",
+                "<ul>" +
+                        "<li><b>Uren + loon</b> moeten duidelijk zijn.</li>" +
+                        "<li><b>Proeftijd</b> staat in contract.</li>" +
+                        "<li><b>Oproep/0-uren?</b> Vraag hoe vaak je werkt.</li>" +
+                        "</ul>" +
+                        "<p><b>Tip:</b> Bewaar contract en loonstroken.</p>",
+                "<p><b>Contract check</b>:</p>" +
+                        "<ol><li>Type contract (tijdelijk/vast/oproep)</li><li>Loon (bruto) + wanneer betaald</li><li>Opzegtermijn + proeftijd</li></ol>" +
+                        "<p><b>Extra:</b> check reiskosten, werktijden, vakantie.</p>",
+                "<ul><li>Heb je type contract bekeken?</li><li>Heb je loon + uren gecontroleerd?</li><li>Weet je opzegtermijn?</li></ul>",
+                "<p><b>Vraag:</b> Wat is een loonstrook?</p><p><b>Antwoord:</b> Overzicht van loon, belasting en uren.</p>",
+                "Overheidsinformatie (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.work.payslip", "a.topic.work")
+        ));
+
+        addArticle(new Article(
+                "a.law.work.payslip",
+                Section.LAWS,
+                "Wetten & Regels",
+                "Werk",
+                "Loonstrook begrijpen (simpel)",
+                "<p>Op een loonstrook zie je:</p>" +
+                        "<ul><li><b>Bruto loon</b> (voor belasting)</li><li><b>Inhouding</b> (belasting/pensioen)</li><li><b>Netto loon</b> (wat je krijgt)</li></ul>" +
+                        "<p><b>Tip:</b> Bewaar je loonstroken elke maand.</p>",
+                "<p><b>Waarop letten:</b></p>" +
+                        "<ul><li>Kloppen je uren?</li><li>Kloppen je toeslagen (avond/weekend)?</li><li>Is je loonheffingskorting goed?</li></ul>" +
+                        "<p>Bij twijfel: vraag werkgever om uitleg.</p>",
+                "<ul><li>Check uren</li><li>Check netto bedrag</li><li>Bewaar PDF</li></ul>",
+                "<p><b>Vraag:</b> Waarom is netto lager?</p><p><b>Antwoord:</b> Door belasting/inhoudingen.</p>",
+                "Overheidsinformatie (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.work.contract", "a.law.money.benefits")
+        ));
+
+        addArticle(new Article(
+                "a.law.housing.rent",
+                Section.LAWS,
+                "Wetten & Regels",
+                "Wonen",
+                "Huurcontract: basis (veilig tekenen)",
+                "<ul>" +
+                        "<li>Lees <b>huurprijs</b> en <b>borg</b> goed.</li>" +
+                        "<li>Check of je mag <b>inschrijven</b> op adres.</li>" +
+                        "<li>Vraag wie verantwoordelijk is voor <b>reparaties</b>.</li>" +
+                        "</ul>" +
+                        "<p><b>Let op:</b> betaal nooit borg zonder bewijs/contract.</p>",
+                "<p><b>Checklist huur</b>:</p>" +
+                        "<ol>" +
+                        "<li>Contract op papier/PDF</li>" +
+                        "<li>Naam verhuurder klopt</li>" +
+                        "<li>Startdatum + einddatum</li>" +
+                        "<li>Servicekosten duidelijk</li>" +
+                        "</ol>" +
+                        "<p><b>Tip:</b> Maak foto’s van staat woning bij start.</p>",
+                "<ul><li>Huurprijs + borg duidelijk?</li><li>Inschrijving toegestaan?</li><li>Bewijs van betaling?</li></ul>",
+                "<p><b>Vraag:</b> Is contant betalen slim?</p><p><b>Antwoord:</b> Liever niet. Gebruik bank voor bewijs.</p>",
+                "Overheidsinformatie (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.residence", "a.law.money.benefits")
+        ));
+
+        addArticle(new Article(
+                "a.law.money.benefits",
+                Section.LAWS,
+                "Wetten & Regels",
+                "Geld",
+                "Toeslagen (basis): waar begin je?",
+                "<p><b>Toeslagen</b> kunnen helpen met kosten (bijv. zorg/huur).</p>" +
+                        "<ul><li>Vraag hulp als je het spannend vindt</li><li>Bewaar bevestigingen</li></ul>" +
+                        "<p><b>Let op:</b> Als je situatie verandert, kan terugbetalen gebeuren.</p>",
+                "<p><b>Stappen</b> (veilig):</p>" +
+                        "<ol><li>Check of je recht hebt</li><li>Gebruik officiële kanalen</li><li>Geef veranderingen door (inkomen/huur)</li></ol>" +
+                        "<p><b>Tip:</b> Zet belangrijke deadlines in je agenda.</p>",
+                "<ul><li>Heb je inkomen/huur gegevens?</li><li>Weet je waar je het aanvraagt?</li><li>Bewaar je bewijs?</li></ul>",
+                "<p><b>Vraag:</b> Kan ik geld terug moeten betalen?</p><p><b>Antwoord:</b> Ja als je gegevens veranderen. Houd alles actueel.</p>",
+                "Belastingdienst info (prototype)",
+                "https://www.belastingdienst.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.topic.digid", "a.org.debthelp")
+        ));
+
+        addArticle(new Article(
+                "a.law.residence",
+                Section.LAWS,
+                "Wetten & Regels",
+                "Verblijf",
+                "Inschrijving gemeente (BRP): waarom belangrijk?",
+                "<ul>" +
+                        "<li>Je krijgt post op je naam</li>" +
+                        "<li>Je regelt makkelijker zorg/werk/gemeentezaken</li>" +
+                        "<li>Je gegevens kloppen in systemen</li>" +
+                        "</ul>" +
+                        "<p><b>Tip:</b> Vraag bij de gemeente welke documenten nodig zijn.</p>",
+                "<p><b>Stappen</b>:</p>" +
+                        "<ol><li>Maak afspraak</li><li>Neem documenten mee</li><li>Bewaar bewijs van inschrijving</li></ol>" +
+                        "<p>Bij problemen: vraag om uitleg of begeleiding.</p>",
+                "<ul><li>Afspraak gemaakt?</li><li>Documenten klaar?</li><li>Bewijs opgeslagen?</li></ul>",
+                "<p><b>Vraag:</b> Wat als ik geen vast adres heb?</p><p><b>Antwoord:</b> Soms bestaat postadres. Vraag dit bij gemeente.</p>",
+                "Gemeente / overheid (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.org.municipality", "a.topic.bank")
+        ));
+
+        // ---------------- ORGANIZE ----------------
+        addArticle(new Article(
+                "a.org.gp",
+                Section.ORGANIZE,
+                "Zorg organiseren",
+                "Huisarts",
+                "Huisarts regelen (stappenplan)",
+                "<ol><li>Zoek huisarts in jouw buurt</li><li>Bel en vraag inschrijving</li><li>Neem ID en gegevens mee</li></ol>" +
+                        "<p><b>Tip:</b> Vraag hoe je een afspraak maakt (telefoon/online).</p>",
+                "<p><b>Waarom belangrijk?</b> De huisarts is vaak de ingang naar zorg.</p>" +
+                        "<ol><li>Kies huisarts (afstand + beschikbaarheid)</li><li>Schrijf je in</li><li>Vraag waar je heen moet bij spoed</li></ol>",
+                "<ul><li>Heb je een huisarts in de buurt?</li><li>Ben je ingeschreven?</li><li>Weet je hoe je een afspraak maakt?</li></ul>",
+                "<p><b>Vraag:</b> Waar haal ik medicijnen?</p><p><b>Antwoord:</b> Bij apotheek. Vraag je huisarts waar jouw apotheek is.</p>",
+                "Zorg info (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.org.emergency", "a.topic.insurance")
+        ));
+
+        addArticle(new Article(
+                "a.org.emergency",
+                Section.ORGANIZE,
+                "Zorg organiseren",
+                "Spoed",
+                "Spoednummers: wanneer bel je wie?",
+                "<ul>" +
+                        "<li><b>112</b> bij direct gevaar / spoed</li>" +
+                        "<li><b>Huisartsenpost</b> buiten kantooruren (spoed, niet levensgevaar)</li>" +
+                        "<li><b>Apotheek</b> voor medicijnen</li>" +
+                        "</ul>" +
+                        "<p><b>Tip:</b> Zet belangrijke nummers in je telefoon.</p>",
+                "<p><b>Voorbeelden</b>:</p>" +
+                        "<ul>" +
+                        "<li>Ernstige ademnood / ongeluk → <b>112</b></li>" +
+                        "<li>Hoge koorts kind ’s avonds → <b>huisartsenpost</b></li>" +
+                        "<li>Medicijn vergeten → <b>apotheek</b></li>" +
+                        "</ul>",
+                "<ul><li>Ken je 112?</li><li>Weet je huisartsenpost in jouw regio?</li><li>Heb je huisartsgegevens opgeslagen?</li></ul>",
+                "<p><b>Vraag:</b> Mag ik 112 bellen als ik twijfel?</p><p><b>Antwoord:</b> Alleen bij echte spoed. Anders huisartsenpost of huisarts.</p>",
+                "Zorg info (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.org.gp", "a.topic.letters")
+        ));
+
+        addArticle(new Article(
+                "a.org.municipality",
+                Section.ORGANIZE,
+                "Zorg organiseren",
+                "Gemeente",
+                "Gemeente: afspraak maken en meenemen",
+                "<ol><li>Maak afspraak online/telefonisch</li><li>Neem documenten mee</li><li>Vraag om uitleg (dat mag)</li></ol>" +
+                        "<p><b>Tip:</b> Schrijf vragen op papier.</p>",
+                "<p><b>Gemeente</b> helpt bij veel regelzaken:</p>" +
+                        "<ul><li>Inschrijving</li><li>Ondersteuning/voorzieningen</li><li>Schuldhulp</li></ul>" +
+                        "<p><b>Tip:</b> Neem iemand mee als je het spannend vindt.</p>",
+                "<ul><li>Welke afdeling heb je nodig?</li><li>Documenten klaar?</li><li>Vragen opgeschreven?</li></ul>",
+                "<p><b>Vraag:</b> Kan ik een tolk vragen?</p><p><b>Antwoord:</b> Soms kan dat. Vraag bij de afspraak.</p>",
+                "Gemeente info (prototype)",
+                "https://www.denhaag.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.residence", "a.org.debthelp")
+        ));
+
+        addArticle(new Article(
+                "a.org.debthelp",
+                Section.ORGANIZE,
+                "Zorg organiseren",
+                "Financiën",
+                "Schuldhulp: eerste stappen",
+                "<ol><li>Maak lijst van brieven/schulden</li><li>Neem contact op met gemeente</li><li>Maak plan en bewaar afspraken</li></ol>" +
+                        "<p><b>Belangrijk:</b> Wacht niet te lang.</p>",
+                "<p><b>Belangrijk</b>:</p>" +
+                        "<ul><li>Open post direct</li><li>Vraag hulp bij gemeente/organisatie</li><li>Maak overzicht inkomsten/uitgaven</li></ul>" +
+                        "<p><b>Tip:</b> Betaal niet zomaar aan onbekenden.</p>",
+                "<ul><li>Alle brieven verzameld?</li><li>Contact met gemeente?</li><li>Budgetoverzicht gemaakt?</li></ul>",
+                "<p><b>Vraag:</b> Ik schaam me, wat nu?</p><p><b>Antwoord:</b> Schuldhulp is normaal. Hulp vragen is juist sterk.</p>",
+                "Gemeente / hulpverlening (prototype)",
+                "https://www.rijksoverheid.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.money.benefits", "a.topic.bank")
+        ));
+
+        // Extra: “Werk” topic (handig naast wetten)
+        addArticle(new Article(
+                "a.topic.work",
+                Section.TOPICS,
+                "Werk",
+                "Solliciteren",
+                "Solliciteren: snelle start",
+                "<ul>" +
+                        "<li><b>CV 1 pagina:</b> naam, contact, ervaring, vaardigheden.</li>" +
+                        "<li><b>Motivatie kort:</b> waarom jij + beschikbaarheid.</li>" +
+                        "<li><b>Bewaar</b> vacatures en reacties.</li>" +
+                        "</ul>",
+                "<ol><li>Maak standaard CV</li><li>Pas per vacature 3 regels aan</li><li>Oefen 5 vragen voor gesprek</li></ol>" +
+                        "<p><b>Tip:</b> Zet je beschikbaarheid duidelijk in je motivatie.</p>",
+                "<ul><li>CV klaar?</li><li>Motivatie template?</li><li>Documenten (ID) paraat?</li></ul>",
+                "<p><b>Vraag:</b> Moet mijn CV lang zijn?</p><p><b>Antwoord:</b> Nee, 1 pagina is prima bij start.</p>",
+                "UWV / overheid (prototype)",
+                "https://www.uwv.nl (voorbeeld)",
+                "2026-01-06",
+                Arrays.asList("a.law.work.contract", "a.topic.language")
+        ));
+    }
+
+    private void addArticle(Article a) { articles.put(a.key, a); }
+
+    // =========================================================
+    // Rounded panel
+    // =========================================================
+    static class RoundedPanel extends JPanel {
+        private final int radius;
+        public RoundedPanel(int radius) {
+            this.radius = radius;
+            setOpaque(false);
+        }
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(getBackground());
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), radius, radius);
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+}
